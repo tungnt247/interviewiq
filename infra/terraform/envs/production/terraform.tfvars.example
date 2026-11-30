@@ -1,0 +1,6 @@
+github_repo         = "your-org/interview-platform"
+api_domain          = "api.interviewiq.vn"
+web_domain          = "app.interviewiq.vn"
+api_certificate_arn = "arn:aws:acm:ap-southeast-1:123456789012:certificate/..."
+web_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+livekit_url         = "wss://your-project.livekit.cloud"

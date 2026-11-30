@@ -1,0 +1,2 @@
+app_identifier(ENV.fetch("APP_ID", "vn.interviewiq.app"))
+package_name(ENV.fetch("APP_ID", "vn.interviewiq.app"))

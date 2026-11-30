@@ -1,0 +1,14 @@
+{
+  "name": "@iq/core",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./*": "./src/*" },
+  "scripts": { "typecheck": "vue-tsc --noEmit -p ." },
+  "peerDependencies": { "vue": "^3.5.0", "pinia": "^3.0.0", "vue-i18n": "^11.0.0" },
+  "dependencies": {
+    "livekit-client": "^2.15.0",
+    "@livekit/track-processors": "^0.8.0",
+    "@mediapipe/tasks-vision": "^0.10.14"
+  }
+}

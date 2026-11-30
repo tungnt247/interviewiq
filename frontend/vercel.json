@@ -1,0 +1,6 @@
+{
+  "buildCommand": "npm run build -w @iq/web",
+  "outputDirectory": "apps/web/dist",
+  "installCommand": "npm install",
+  "framework": "vite"
+}

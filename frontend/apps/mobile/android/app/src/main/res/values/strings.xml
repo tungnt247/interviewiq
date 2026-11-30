@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">InterviewIQ</string>
+    <string name="title_activity_main">InterviewIQ</string>
+    <string name="package_name">vn.interviewiq.app</string>
+    <string name="custom_url_scheme">vn.interviewiq.app</string>
+</resources>

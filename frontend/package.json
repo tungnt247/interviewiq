@@ -1,0 +1,17 @@
+{
+  "name": "interviewiq-frontend",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev:web": "npm run dev -w @iq/web",
+    "dev:mobile": "npm run dev -w @iq/mobile",
+    "build": "npm run build -w @iq/web && npm run build -w @iq/mobile",
+    "typecheck": "npm run typecheck -w @iq/core && npm run typecheck -w @iq/web && npm run typecheck -w @iq/mobile"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3",
+    "vue-tsc": "^2.2.0",
+    "vite": "^6.3.0",
+    "@vitejs/plugin-vue": "^5.2.0"
+  }
+}

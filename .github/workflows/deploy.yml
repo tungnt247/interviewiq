@@ -1,0 +1,64 @@
+name: Deploy
+
+# main → CI → build images & web → staging (automatic) → production (human approval on the
+# `production` environment: Settings → Environments → Required reviewers).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to deploy (default = the triggering commit)
+        required: false
+
+permissions:
+  contents: read
+  id-token: write          # GitHub OIDC → AWS role (no long-lived AWS keys)
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: build
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ inputs.ref || github.sha }}" }
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - id: push
+        name: Build & push backend image (api / worker / agent share one image)
+        env:
+          REPO: ${{ steps.ecr.outputs.registry }}/interviewiq-backend
+        run: |
+          docker build -t "$REPO:${GITHUB_SHA}" backend
+          docker push "$REPO:${GITHUB_SHA}"
+          echo "image=$REPO:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+  staging:
+    needs: build
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: staging
+      image: ${{ needs.build.outputs.image }}
+    secrets: inherit
+
+  production:
+    needs: [build, staging]
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: production
+      image: ${{ needs.build.outputs.image }}
+    secrets: inherit

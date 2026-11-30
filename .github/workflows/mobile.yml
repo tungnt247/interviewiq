@@ -1,0 +1,66 @@
+name: Mobile release
+
+# Manual: builds the Capacitor app and ships it to Play internal testing / TestFlight via Fastlane.
+# Store credentials live in the `mobile-release` environment (required reviewers recommended).
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [android, ios, both]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    environment: mobile-release
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.3", bundler-cache: true, working-directory: frontend/apps/mobile }
+      - name: Build web assets & sync native project
+        env: { VITE_API_URL: "${{ vars.API_URL }}" }
+        run: npm ci && npm run build -w @iq/mobile && npx cap sync android
+        working-directory: frontend
+      - name: Fastlane → Play internal track
+        working-directory: frontend/apps/mobile
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_JSON_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: bundle exec fastlane android internal
+
+  ios:
+    if: inputs.platform != 'android'
+    runs-on: macos-15
+    environment: mobile-release
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.3", bundler-cache: true, working-directory: frontend/apps/mobile }
+      - name: Build web assets & sync native project
+        env: { VITE_API_URL: "${{ vars.API_URL }}" }
+        run: npm ci && npm run build -w @iq/mobile && npx cap sync ios
+        working-directory: frontend
+      - name: Fastlane → TestFlight
+        working-directory: frontend/apps/mobile
+        env:
+          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.ASC_KEY_P8 }}
+        run: bundle exec fastlane ios beta

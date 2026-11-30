@@ -1,0 +1,93 @@
+name: Deploy one environment
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      image: { type: string, required: true }
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Environment-scoped vars (AWS_DEPLOY_ROLE_ARN, ECS_CLUSTER, WEB_BUCKET, CLOUDFRONT_ID, API_URL,
+    # MIGRATE_SUBNETS, MIGRATE_SECURITY_GROUP) come from Terraform outputs; production has required reviewers.
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.APP_URL }}
+    env:
+      CLUSTER: ${{ vars.ECS_CLUSTER }}
+      PREFIX: interviewiq-${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ---- 1. database migration as a one-off task (expand-only migrations; see 06-release.md)
+      - id: render-migrate
+        name: Render migration task (api task definition + new image + alembic command)
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition-family: ${{ env.PREFIX }}-api
+          container-name: api
+          image: ${{ inputs.image }}
+          command: alembic upgrade head
+      - name: Run migration (wait, fail on non-zero exit)
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-migrate.outputs.task-definition }}
+          cluster: ${{ env.CLUSTER }}
+          run-task: true
+          run-task-launch-type: FARGATE
+          run-task-subnets: ${{ vars.MIGRATE_SUBNETS }}
+          run-task-security-groups: ${{ vars.MIGRATE_SECURITY_GROUP }}
+          run-task-assign-public-IP: DISABLED
+          wait-for-task-stopped: true
+
+      # ---- 2. services: api, worker, agent (rolling; ECS circuit breaker rolls back failed tasks)
+      - name: Deploy services
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          for svc in api worker agent; do
+            aws ecs describe-task-definition --task-definition "$PREFIX-$svc" --query taskDefinition \
+              | jq --arg img "$IMAGE" '
+                  .containerDefinitions[0].image = $img
+                  | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
+                        .registeredAt, .registeredBy)' > "td-$svc.json"
+            arn=$(aws ecs register-task-definition --cli-input-json "file://td-$svc.json" \
+                    --query taskDefinition.taskDefinitionArn --output text)
+            aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-$svc" --task-definition "$arn" > /dev/null
+            echo "$svc → $arn"
+          done
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$PREFIX-api" "$PREFIX-worker" "$PREFIX-agent"
+
+      # ---- 3. web SPA → S3 + CloudFront
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - name: Build & upload web
+        working-directory: frontend
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: |
+          npm ci
+          npm run build -w @iq/web
+          aws s3 sync apps/web/dist "s3://${{ vars.WEB_BUCKET }}/" --delete \
+            --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp apps/web/dist/index.html "s3://${{ vars.WEB_BUCKET }}/index.html" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_ID }}" --paths "/index.html" > /dev/null
+
+      # ---- 4. smoke test
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do curl -fsS "${{ vars.API_URL }}/healthz" && break || sleep 6; done
+          curl -fsS "${{ vars.API_URL }}/meta/languages" | jq -e 'length >= 5' > /dev/null
+          curl -fsS -o /dev/null "${{ vars.APP_URL }}"
+          echo "✅ ${{ inputs.environment }} is healthy on ${{ inputs.image }}" >> "$GITHUB_STEP_SUMMARY"

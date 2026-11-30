@@ -1,0 +1,19 @@
+{
+  "name": "@iq/web",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit -p . && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@iq/core": "*",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0",
+    "pinia": "^3.0.1",
+    "vue-i18n": "^11.1.0"
+  }
+}

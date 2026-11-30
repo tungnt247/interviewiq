@@ -1,0 +1,23 @@
+/* Map Ionic's theme onto the shared InterviewIQ tokens. */
+:root {
+  --ion-font-family: var(--iq-font);
+  --ion-background-color: var(--iq-bg);
+  --ion-text-color: var(--iq-text);
+  --ion-color-primary: #3D5AFE;
+  --ion-color-primary-rgb: 61, 90, 254;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #2F47D9;
+  --ion-color-primary-tint: #5069FE;
+  --ion-toolbar-background: var(--iq-surface);
+  --ion-tab-bar-background: var(--iq-surface);
+  --ion-tab-bar-color: var(--iq-faint);
+  --ion-tab-bar-color-selected: var(--iq-primary);
+  --ion-border-color: var(--iq-border);
+}
+/* Shared screens add their own padding; inside ion-content keep it tighter. */
+ion-content .iq-screen { padding: 16px 16px calc(24px + var(--iq-safe-bottom)); }
+ion-content.dark { --background: #0B0D12; }
+/* The native toolbar already shows the page title. */
+ion-content .iq-app-hide { display: none; }
+.full { height: 100%; }

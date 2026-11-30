@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:          # main is covered by deploy.yml, which runs this first — nothing ships red
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:            # migrations must also apply on real Postgres, not only SQLite
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: iq, POSTGRES_PASSWORD: iq, POSTGRES_DB: iq }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U iq" --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Unit / API tests
+        run: pytest -q --junitxml=../reports/backend.xml
+      - name: Migrations on Postgres (upgrade → downgrade → upgrade)
+        env:
+          DATABASE_URL: postgresql+asyncpg://iq:iq@localhost:5432/iq
+        run: alembic upgrade head && alembic downgrade base && alembic upgrade head
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: backend-report, path: reports/ }
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/pyproject.toml }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - name: Start API (fake LLM, SQLite)
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite+aiosqlite:////tmp/e2e/e2e.db
+          STORAGE_LOCAL_DIR: /tmp/e2e/blobs
+        run: |
+          pip install -e ".[dev]"
+          mkdir -p /tmp/e2e/shots && cp ../frontend/e2e/fixtures/*.txt /tmp/e2e/
+          nohup uvicorn app.main:app --port 8000 > /tmp/e2e/api.log 2>&1 &
+      - name: Start web + mobile dev servers
+        working-directory: frontend
+        run: |
+          npm ci && npm i --no-save puppeteer-core
+          nohup npm run dev:web > /tmp/e2e/web.log 2>&1 &
+          nohup npm run dev:mobile > /tmp/e2e/mobile.log 2>&1 &
+          npx --yes wait-on -t 60000 http://localhost:8000/healthz http://localhost:5173 http://localhost:5174
+      - name: E2E journeys
+        working-directory: frontend
+        run: |
+          node e2e/web.mjs
+          node e2e/features.mjs
+          node e2e/mobile.mjs
+          node e2e/mobile-ai.mjs
+          node e2e/sdlc.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: e2e-screens, path: "/tmp/e2e/shots\n/tmp/e2e/*.log" }
+
+  sdlc:
+    name: SDLC traceability
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Phase status
+        run: python3 tools/sdlc/sdlc.py status >> "$GITHUB_STEP_SUMMARY"
+      - name: AC → test traceability (strict once a test plan is approved)
+        run: |
+          set -e
+          for f in docs/features/FEAT-*/; do
+            [ -f "$f/04-test-plan.md" ] || continue
+            name=$(basename "$f")
+            python3 tools/sdlc/sdlc.py trace "$name" >> "$GITHUB_STEP_SUMMARY"
+            if grep -q '^status: approved' "$f/04-test-plan.md"; then
+              python3 tools/sdlc/sdlc.py trace "$name" --strict > /dev/null
+            fi
+          done

@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Backend runtime data
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/.data/
+backend/interviewiq.db
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+frontend/.env.local
+frontend/apps/web/.env.local
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/apps/*/node_modules/
+frontend/packages/*/node_modules/
+
+# Build outputs
+dist/
+frontend/apps/*/dist/
+frontend/packages/*/dist/
+*.tsbuildinfo
+
+# macOS
+.DS_Store

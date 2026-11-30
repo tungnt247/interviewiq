@@ -1,0 +1,3 @@
+Nguyen Van Tzung — Backend Developer
+5 years experience with Java, Spring Boot, PostgreSQL, Docker, REST APIs and Vue.
+Built a load balancer module and payment microservices.
