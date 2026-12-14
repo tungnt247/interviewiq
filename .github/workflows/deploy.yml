@@ -25,6 +25,8 @@ jobs:
 
   build:
     needs: ci
+    # Skip build/staging/production until the AWS repo variables are set, so main stays green.
+    if: ${{ vars.AWS_BUILD_ROLE_ARN != '' && vars.AWS_REGION != '' }}
     runs-on: ubuntu-latest
     environment: build
     outputs:
