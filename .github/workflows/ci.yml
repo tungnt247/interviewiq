@@ -84,7 +84,7 @@ jobs:
           npm ci && npm i --no-save puppeteer-core
           nohup npm run dev:web > /tmp/e2e/web.log 2>&1 &
           nohup npm run dev:mobile > /tmp/e2e/mobile.log 2>&1 &
-          npx --yes wait-on -t 60000 http://localhost:8000/healthz http://localhost:5173 http://localhost:5174
+          npx --yes wait-on -t 60000 http-get://localhost:8000/healthz http-get://localhost:5173 http-get://localhost:5174
       - name: E2E journeys
         working-directory: frontend
         run: |
